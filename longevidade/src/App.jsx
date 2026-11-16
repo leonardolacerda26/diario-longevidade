@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   Flame, Moon, Apple, HeartHandshake, Pill, Check, ChevronLeft, ChevronRight,
-  Home, ClipboardList, BarChart3, Target, Sparkles, Pencil, Compass
+  Home, ClipboardList, BarChart3, Target, Sparkles, Pencil, Compass, Trash2
 } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -374,7 +374,8 @@ function InicioView({ dayData, completedCount, streaks, weeklyStats, goals, onGo
   const topStreak = Object.entries(streaks).sort((a, b) => b[1] - a[1])[0];
   const topStreakPillar = PILLARS.find((p) => p.id === topStreak?.[0]);
 
-  const avgGoalProgress = Math.round(goals.reduce((sum, g) => sum + g.progress, 0) / goals.length);
+  const avgGoalProgress =
+    goals.length > 0 ? Math.round(goals.reduce((sum, g) => sum + g.progress, 0) / goals.length) : null;
 
   return (
     <div>
@@ -430,12 +431,14 @@ function InicioView({ dayData, completedCount, streaks, weeklyStats, goals, onGo
             </p>
           </div>
         )}
-        <div style={styles.insightCard}>
-          <Sparkles size={16} color="#7A8C5A" style={{ flexShrink: 0, marginTop: "2px" }} />
-          <p style={styles.insightText}>
-            Seu progresso médio nas metas do Centenarian Decathlon está em <strong>{avgGoalProgress}%</strong>.
-          </p>
-        </div>
+        {avgGoalProgress !== null && (
+          <div style={styles.insightCard}>
+            <Sparkles size={16} color="#7A8C5A" style={{ flexShrink: 0, marginTop: "2px" }} />
+            <p style={styles.insightText}>
+              Seu progresso médio nas metas do Centenarian Decathlon está em <strong>{avgGoalProgress}%</strong>.
+            </p>
+          </div>
+        )}
         {sleepDelta === null && !topStreakPillar && (
           <p style={styles.emptyHint}>Continue registrando seus dias para ver insights aqui.</p>
         )}
@@ -671,6 +674,40 @@ function MetasView({ goals, setGoals }) {
     setNewGoal("");
   };
 
+  // Edição: guarda qual meta está sendo editada e o texto provisório
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
+  // Exclusão: guarda qual meta está pedindo confirmação
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+  const startEdit = (goal) => {
+    setConfirmDeleteId(null);
+    setEditingId(goal.id);
+    setEditText(goal.label);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditText("");
+  };
+
+  const saveEdit = () => {
+    const text = editText.trim();
+    if (!text) return;
+    setGoals((prev) => prev.map((g) => (g.id === editingId ? { ...g, label: text } : g)));
+    cancelEdit();
+  };
+
+  const askDelete = (id) => {
+    cancelEdit();
+    setConfirmDeleteId(id);
+  };
+
+  const confirmDelete = () => {
+    setGoals((prev) => prev.filter((g) => g.id !== confirmDeleteId));
+    setConfirmDeleteId(null);
+  };
+
   return (
     <div>
       <div style={styles.heroCard}>
@@ -683,9 +720,60 @@ function MetasView({ goals, setGoals }) {
 
       <h3 style={styles.sectionTitle}>Suas metas de longo prazo</h3>
       <div style={styles.cardGrid}>
+        {goals.length === 0 && (
+          <p style={styles.emptyHint}>Você ainda não tem metas. Adicione uma abaixo.</p>
+        )}
         {goals.map((goal) => (
           <div key={goal.id} style={styles.card}>
-            <p style={styles.goalLabel}>{goal.label}</p>
+            {editingId === goal.id ? (
+              <div style={{ marginBottom: "12px" }}>
+                <input
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveEdit();
+                    if (e.key === "Escape") cancelEdit();
+                  }}
+                  autoFocus
+                  aria-label="Texto da meta"
+                  style={{ ...styles.addGoalInput, width: "100%", boxSizing: "border-box" }}
+                />
+                <div style={styles.goalActionRow}>
+                  <button onClick={cancelEdit} style={styles.goalSecondaryBtn}>Cancelar</button>
+                  <button
+                    onClick={saveEdit}
+                    disabled={!editText.trim()}
+                    style={{
+                      ...styles.addGoalBtn,
+                      ...(!editText.trim() ? { opacity: 0.4, cursor: "not-allowed" } : {}),
+                    }}
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={styles.goalHeader}>
+                <p style={{ ...styles.goalLabel, margin: 0 }}>{goal.label}</p>
+                <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                  <button onClick={() => startEdit(goal)} style={styles.goalBtn} aria-label="Editar meta" title="Editar">
+                    <Pencil size={14} />
+                  </button>
+                  <button onClick={() => askDelete(goal.id)} style={styles.goalBtn} aria-label="Excluir meta" title="Excluir">
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+            {confirmDeleteId === goal.id && (
+              <div style={styles.goalConfirmBox}>
+                <p style={styles.goalConfirmText}>Excluir esta meta? Não dá para desfazer.</p>
+                <div style={styles.goalActionRow}>
+                  <button onClick={() => setConfirmDeleteId(null)} style={styles.goalSecondaryBtn}>Cancelar</button>
+                  <button onClick={confirmDelete} style={styles.goalDangerBtn}>Sim, excluir</button>
+                </div>
+              </div>
+            )}
             <div style={styles.goalBarTrack}>
               <div style={{ ...styles.goalBarFill, width: `${goal.progress}%` }} />
             </div>
@@ -1238,6 +1326,54 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+  },
+  goalHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: "10px",
+    marginBottom: "12px",
+  },
+  goalActionRow: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: "8px",
+    marginTop: "8px",
+  },
+  goalSecondaryBtn: {
+    fontFamily: "'Helvetica Neue', Arial, sans-serif",
+    fontSize: "13px",
+    fontWeight: "600",
+    background: "#F7F3EC",
+    color: "#3A332C",
+    border: "1px solid #E4DDD2",
+    borderRadius: "10px",
+    padding: "10px 16px",
+    cursor: "pointer",
+  },
+  goalDangerBtn: {
+    fontFamily: "'Helvetica Neue', Arial, sans-serif",
+    fontSize: "13px",
+    fontWeight: "600",
+    background: "#A35D3A",
+    color: "#fff",
+    border: "none",
+    borderRadius: "10px",
+    padding: "10px 16px",
+    cursor: "pointer",
+  },
+  goalConfirmBox: {
+    background: "#F7F3EC",
+    border: "1px solid #E4DDD2",
+    borderRadius: "10px",
+    padding: "12px",
+    marginBottom: "12px",
+  },
+  goalConfirmText: {
+    fontFamily: "'Helvetica Neue', Arial, sans-serif",
+    fontSize: "13px",
+    color: "#3A332C",
+    margin: 0,
   },
   addGoalRow: {
     display: "flex",
